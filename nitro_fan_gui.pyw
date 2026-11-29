@@ -127,6 +127,15 @@ def elevar():
     sys.exit(0)
 
 
+def instancia_unica():
+    """Cria um mutex com nome; se ja existe, outra copia esta aberta.
+    Duas copias mandando comandos ao firmware ao mesmo tempo brigam entre si."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    global _MUTEX  # precisa viver ate o processo fechar
+    _MUTEX = k32.CreateMutexW(None, False, r"Local\NitroFanInstancia")
+    return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+
+
 def ps_args(script):
     """Grava o script num .ps1 e roda com -File. (-EncodedCommand faz antivirus apagar o .exe.)"""
     pasta = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "NitroFan")
@@ -150,7 +159,10 @@ def chamar_firmware(metodo, valores):
         return False, erro[0][:120] if erro else "Erro desconhecido"
     saida = r.stdout.strip()
     if saida.isdigit() and int(saida) & 0xFF != 0:
-        return False, f"Firmware recusou (status {int(saida) & 0xFF})"
+        status = int(saida) & 0xFF
+        if status == 9:  # visto depois de suspender: o firmware recusa tudo ate desligar o notebook
+            return False, "Firmware travado (status 9): desligue e ligue o note"
+        return False, f"Firmware recusou (status {status})"
     return True, "OK"
 
 
@@ -850,6 +862,10 @@ def main():
         return
     if not eh_admin():
         elevar()
+    if not instancia_unica():
+        ctypes.windll.user32.MessageBoxW(None, "O Nitro Fan já está aberto (veja o ícone perto do relógio).",
+                                         "Nitro Fan", 0x40)
+        return
     root = tk.Tk()
     App(root)
     root.mainloop()
